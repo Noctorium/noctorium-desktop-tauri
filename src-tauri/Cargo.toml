@@ -1,0 +1,19 @@
+[package]
+name = "noctorium-tauri"
+version = "0.44.0"
+edition = "2021"
+description = "Noctorium in a Tauri window, on Noctorium's own Kotlin engine: the whole player, every service and setting."
+license = "GPL-3.0-only"
+repository = "https://github.com/Noctorium/noctorium-desktop-tauri"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

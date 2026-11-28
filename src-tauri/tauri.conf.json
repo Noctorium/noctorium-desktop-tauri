@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Noctorium Tauri",
+  "version": "0.44.0",
+  "identifier": "app.noctorium.tauri",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "Noctorium, on its own Kotlin engine",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "resources": { "../engine/": "engine/" }
+  }
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Noctorium</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; color: #f3f1f8; font: 15px system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+    img { width: 96px; height: 96px; border-radius: 22px; animation: breathe 2.4s ease-in-out infinite; }
+    @keyframes breathe { 50% { opacity: .55; transform: scale(.97); } }
+    p { margin: 0; color: #9d99ae; max-width: 520px; text-align: center; white-space: pre-wrap; }
+    .problem img { animation: none; opacity: .6; }
+    .problem p { color: #ff7a8a; }
+    button { color: #1a0f2b; background: #b47cff; border: 0; border-radius: 10px; padding: 9px 16px; font: 600 15px system-ui, sans-serif; display: none; cursor: pointer; }
+    .problem button { display: inline-block; }
+  </style>
+</head>
+<body>
+  <img src="noctorium.png" alt="">
+  <p id="words">Starting Noctorium…</p>
+  <button id="retry">Try again</button>
+  <script>
+    // Called by the app with why the engine is not there.
+    window.problem = (words) => {
+      document.body.classList.add('problem');
+      document.getElementById('words').textContent = words;
+    };
+    document.getElementById('retry').onclick = () => {
+      document.body.classList.remove('problem');
+      document.getElementById('words').textContent = 'Starting Noctorium…';
+      window.__TAURI_INTERNALS__?.invoke('retry');
+    };
+  </script>
+</body>
+</html>

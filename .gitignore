@@ -1,0 +1,4 @@
+src-tauri/target/
+engine/*
+!engine/.keep
+shot.png
