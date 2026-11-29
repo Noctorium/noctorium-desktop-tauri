@@ -1,6 +1,6 @@
 [package]
 name = "noctorium-tauri"
-version = "0.45.0"
+version = "0.45.1"
 edition = "2021"
 description = "Noctorium in a Tauri window, on Noctorium's own Kotlin engine: the whole player, every service and setting."
 license = "GPL-3.0-only"
