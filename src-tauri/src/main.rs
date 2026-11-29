@@ -61,7 +61,10 @@ fn serde_json_string(text: &str) -> String {
 /// Starts the engine, off the window's thread, and shows its page, or why not.
 fn start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let resources = app.path().resource_dir().ok();
+        // The bundle's resources, or beside the program in a folder install (the archive the installers unpack),
+        // where a Linux build's resource folder would be /usr/lib.
+        let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+        let resources = app.path().resource_dir().ok().filter(|folder| folder.join("engine").exists()).or(beside);
         let launcher = engine::find(resources.as_deref(), std::env::var_os("NOCTORIUM_CLI").map(Into::into));
         let Some(window) = app.get_webview_window("main") else { return };
         match Engine::start(&launcher, Duration::from_secs(180)) {
