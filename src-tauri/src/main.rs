@@ -35,6 +35,30 @@ fn open_in_browser(url: &str) {
     let _ = command.spawn();
 }
 
+/// Where and how big the window was before the mini player, to go back to.
+static FULL_PLACE: Mutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)>> = Mutex::new(None);
+
+/// The mini player: small and above every window, or back to where and how big the window was.
+fn mini(window: &tauri::WebviewWindow, on: bool) {
+    let mut full = FULL_PLACE.lock().unwrap();
+    if on == full.is_some() {
+        return;
+    }
+    if on {
+        if let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size()) {
+            *full = Some((at, size));
+        }
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(300.0, 150.0)));
+        let _ = window.set_size(tauri::LogicalSize::new(380.0, 190.0));
+        let _ = window.set_always_on_top(true);
+    } else if let Some((at, size)) = full.take() {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(720.0, 520.0)));
+        let _ = window.set_size(size);
+        let _ = window.set_position(at);
+    }
+}
+
 /// The loading page's words, as a script for it.
 fn say(window: &tauri::WebviewWindow, problem: &str) {
     let words = serde_json_string(problem);
@@ -115,6 +139,10 @@ fn main() {
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
                 .background_color(tauri::window::Color(0, 0, 0, 255))
+                // Only tells the page it is in an app's window, so it offers the mini player.
+                .initialization_script("window.__noctoriumShell = true;")
+                // The page's title starts with "Mini · " while its mini player is on: the window goes small and on top.
+                .on_document_title_changed(|window, title| mini(&window, title.starts_with("Mini · ")))
                 // The engine's page and this app's own loading page stay in the window; every other page opens in the browser.
                 .on_navigation(|url| {
                     let ours = url.host_str() == Some("127.0.0.1") || matches!(url.scheme(), "tauri" | "about" | "data") || url.host_str() == Some("tauri.localhost");
