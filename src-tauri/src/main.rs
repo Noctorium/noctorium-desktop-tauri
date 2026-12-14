@@ -59,6 +59,14 @@ fn mini(window: &tauri::WebviewWindow, on: bool) {
     }
 }
 
+/// The App icon setting's picture on the window: CLASSIC, the winged one, or the new drawing.
+fn set_icon(window: &tauri::WebviewWindow, style: &str) {
+    let bytes: &[u8] = if style == "CLASSIC" { include_bytes!("../icons/icon-classic.png") } else { include_bytes!("../icons/icon.png") };
+    if let Ok(image) = tauri::image::Image::from_bytes(bytes) {
+        let _ = window.set_icon(image);
+    }
+}
+
 /// The loading page's words, as a script for it.
 fn say(window: &tauri::WebviewWindow, problem: &str) {
     let words = serde_json_string(problem);
@@ -134,17 +142,27 @@ fn main() {
         .manage(Running(Mutex::new(None)))
         .setup(|app| {
             let handle = app.handle().clone();
+            let icon_window = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Noctorium")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
                 .background_color(tauri::window::Color(0, 0, 0, 255))
-                // Only tells the page it is in an app's window, so it offers the mini player.
-                .initialization_script("window.__noctoriumShell = true;")
+                // Tells the page it is in an app's window, so it offers the mini player; and gives it a way to change the
+                // window's icon, through an address on_navigation answers and never opens.
+                .initialization_script(
+                    "window.__noctoriumShell = true; window.noctoriumShell = { setIcon: (style) => { location.href = 'noctorium-shell://icon/' + encodeURIComponent(style); } };",
+                )
                 // The page's title starts with "Mini · " while its mini player is on: the window goes small and on top.
                 .on_document_title_changed(|window, title| mini(&window, title.starts_with("Mini · ")))
                 // The engine's page and this app's own loading page stay in the window; every other page opens in the browser.
-                .on_navigation(|url| {
+                .on_navigation(move |url| {
+                    if url.scheme() == "noctorium-shell" {
+                        if let Some(window) = icon_window.get_webview_window("main") {
+                            set_icon(&window, url.path().trim_start_matches('/'));
+                        }
+                        return false;
+                    }
                     let ours = url.host_str() == Some("127.0.0.1") || matches!(url.scheme(), "tauri" | "about" | "data") || url.host_str() == Some("tauri.localhost");
                     if !ours && matches!(url.scheme(), "http" | "https") {
                         open_in_browser(url.as_str());
