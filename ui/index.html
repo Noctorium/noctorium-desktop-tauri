@@ -27,11 +27,11 @@
   <h1 hidden>Noctorium remote</h1>
   <p id="words" role="status" aria-live="polite">Starting Noctorium…</p>
   <button id="retry">Try again</button>
-  <!-- Opened on its own: the remote control of another computer's Noctorium. -->
+  <!-- Opened on its own: a remote control for Noctorium on this computer. -->
   <form id="remote">
     <label for="address">Address of the Noctorium to control</label>
-    <p id="hint">On that computer, turn on Settings › Control from a browser and copy the address it shows.</p>
-    <input id="address" type="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.4:7320/?key=…" aria-describedby="hint words" required>
+    <p id="hint">In Noctorium, turn on Settings › Control from a browser and copy the address it shows.</p>
+    <input id="address" type="url" autocomplete="off" spellcheck="false" placeholder="http://localhost:7320/?key=…" aria-describedby="hint words" required>
     <button type="submit">Connect</button>
   </form>
   <script>

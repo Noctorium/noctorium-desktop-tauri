@@ -2,8 +2,8 @@
 //! queue, the player -- opens it from Settings › Front end and hands it the address of the player's page it serves on
 //! this computer, with its key, in NOCTORIUM_ADDRESS.
 //!
-//! Opened on its own, it is a remote control: it asks for the address another computer's Noctorium shows under
-//! Settings › Control from a browser, and shows that player's page.
+//! Opened on its own, it is a remote control: it asks for the address Noctorium shows under Settings › Control from a
+//! browser, on this same computer. It never reaches another computer: Noctorium serves on 127.0.0.1 only.
 
 use tauri::Url;
 
@@ -12,7 +12,7 @@ pub const NOT_FROM_NOCTORIUM: &str = "Open this front end from Noctorium: Settin
 
 /// What the remote's entry screen says when what was typed is not such an address.
 pub const NOT_AN_ADDRESS: &str =
-    "That is not a Noctorium address. Copy it from Settings › Control from a browser on the computer you want to control: it starts with http:// and ends with its key.";
+    "That is not Noctorium's address. Copy it from Settings › Control from a browser: it starts with http://localhost: and ends with its key.";
 
 /// Where Noctorium's page is: [given] (NOCTORIUM_ADDRESS), and only one on this computer, the only kind it hands out.
 pub fn address(given: Option<String>) -> Result<String, String> {
@@ -27,20 +27,12 @@ pub fn address(given: Option<String>) -> Result<String, String> {
     if local { Ok(given) } else { Err(NOT_FROM_NOCTORIUM.to_string()) }
 }
 
-/// Another computer's Noctorium, from the address its Control from a browser shows: plain http to a host and port,
-/// no name or password before the host, carrying its key. Gives the address to open and the host:port the window
-/// may stay on.
-pub fn remote(entered: &str) -> Result<(Url, String), String> {
-    let url = Url::parse(entered.trim()).map_err(|_| NOT_AN_ADDRESS.to_string())?;
-    let keyed = url.query_pairs().any(|(name, value)| name == "key" && !value.is_empty());
-    let host = url.host_str().filter(|host| !host.is_empty());
-    match (url.scheme(), host, url.username().is_empty() && url.password().is_none(), keyed) {
-        ("http", Some(host), true, true) => {
-            let place = format!("{host}:{}", url.port_or_known_default().unwrap_or(80));
-            Ok((url, place))
-        }
-        _ => Err(NOT_AN_ADDRESS.to_string()),
-    }
+/// Noctorium's page from the address its Control from a browser shows: one on this computer, as [address] takes,
+/// carrying its key.
+pub fn remote(entered: &str) -> Result<Url, String> {
+    let given = address(Some(entered.to_string())).map_err(|_| NOT_AN_ADDRESS.to_string())?;
+    let url = Url::parse(&given).map_err(|_| NOT_AN_ADDRESS.to_string())?;
+    if url.query_pairs().any(|(name, value)| name == "key" && !value.is_empty()) { Ok(url) } else { Err(NOT_AN_ADDRESS.to_string()) }
 }
 
 #[cfg(test)]
@@ -60,15 +52,14 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_is_the_address_another_noctorium_shows() {
-        let (url, place) = remote("  http://192.168.1.4:7320/?key=abc ").unwrap();
-        assert_eq!(url.as_str(), "http://192.168.1.4:7320/?key=abc");
-        assert_eq!(place, "192.168.1.4:7320");
+    fn a_remote_is_the_address_noctorium_shows_on_this_computer() {
+        assert_eq!(remote("  http://localhost:7320/?key=abc ").unwrap().as_str(), "http://localhost:7320/?key=abc");
+        assert_eq!(remote("http://127.0.0.1:7320/?key=abc").unwrap().as_str(), "http://127.0.0.1:7320/?key=abc");
     }
 
     #[test]
-    fn a_remote_without_its_key_or_with_a_name_before_the_host_is_refused() {
-        for entered in ["", "192.168.1.4:7320", "http://192.168.1.4:7320/", "http://192.168.1.4:7320/?key=", "https://example.com/?key=abc", "http://me:pw@192.168.1.4:7320/?key=abc", "file:///c:/x?key=abc"] {
+    fn a_remote_elsewhere_or_without_its_key_is_refused() {
+        for entered in ["", "localhost:7320", "http://localhost:7320/", "http://localhost:7320/?key=", "http://192.168.1.4:7320/?key=abc", "https://example.com/?key=abc", "http://localhost:80@example.com/?key=abc", "file:///c:/x?key=abc"] {
             assert_eq!(remote(entered).unwrap_err(), NOT_AN_ADDRESS, "{entered}");
         }
     }

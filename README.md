@@ -10,7 +10,7 @@ A front-end of Noctorium: the whole player, every service and setting, in a Taur
 
 ## As a remote control
 
-Opened on its own, it asks for an address instead: the one another computer's Noctorium shows under **Settings › Control from a browser** (http, its LAN address and port, and its key). It then shows that computer's player, with its queue, themes and keyboard use, and drives it from here. Nothing plays on this computer. The address is remembered for next time.
+Opened on its own, it asks for an address instead: the one Noctorium shows under **Settings › Control from a browser** (`http://localhost:<port>/?key=…`). It then shows Noctorium's player, with its queue, themes and keyboard use, and drives it. Only an address on this computer is taken: Noctorium serves on 127.0.0.1 only, never on the network. The address is remembered for next time.
 
 ## Running and building
 
