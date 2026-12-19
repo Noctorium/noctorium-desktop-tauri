@@ -16,8 +16,7 @@
     "active": true,
     "targets": "all",
     "category": "Music",
-    "shortDescription": "Noctorium, on its own Kotlin engine",
-    "icon": ["icons/icon.png", "icons/icon.ico"],
-    "resources": { "../engine/": "engine/" }
+    "shortDescription": "A front-end of Noctorium",
+    "icon": ["icons/icon.png", "icons/icon.ico"]
   }
 }

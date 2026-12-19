@@ -1,21 +1,16 @@
-//! Noctorium Tauri: the full Noctorium player in a window of its own, on Noctorium's Kotlin engine.
-//!
-//! The window shows a loading page while the engine starts, then the player's page the engine serves. Links out go
-//! to the browser; closing the window stops the engine.
+//! Noctorium Tauri: a front-end of Noctorium, opened from its Settings › Front end. It shows the player's page
+//! Noctorium serves on this computer (see engine.rs); Noctorium itself plays, and waits in the tray until this closes.
+//! Links out go to the browser.
 
 // No console window behind the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
 
-use engine::Engine;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::webview::NewWindowResponse;
-use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
-
-/// The engine while it runs, for stopping it when the app ends.
-struct Running(Mutex<Option<Engine>>);
+use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 /// Opens [url] in the system's browser.
 fn open_in_browser(url: &str) {
@@ -90,56 +85,27 @@ fn serde_json_string(text: &str) -> String {
     out
 }
 
-/// Starts the engine, off the window's thread, and shows its page, or why not.
+/// Shows Noctorium's page, or on the loading page why not.
 fn start(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
-        // The bundle's resources, or beside the program in a folder install (the archive the installers unpack),
-        // where a Linux build's resource folder would be /usr/lib.
-        let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
-        let resources = app.path().resource_dir().ok().filter(|folder| folder.join("engine").exists()).or(beside);
-        let launcher = engine::find(resources.as_deref(), std::env::var_os("NOCTORIUM_CLI").map(Into::into));
-        let Some(window) = app.get_webview_window("main") else { return };
-        match Engine::start(&launcher, Duration::from_secs(180)) {
-            Ok(running) => {
-                let address = running.address.clone();
-                *app.state::<Running>().0.lock().unwrap() = Some(running);
-                if let Ok(url) = Url::parse(&address) {
-                    let _ = window.navigate(url);
-                }
-                watch(app.clone());
+    let Some(window) = app.get_webview_window("main") else { return };
+    match engine::address(std::env::var("NOCTORIUM_ADDRESS").ok()) {
+        Ok(address) => {
+            if let Ok(url) = Url::parse(&address) {
+                let _ = window.navigate(url);
             }
-            Err(why) => say(&window, &why),
         }
-    });
-}
-
-/// Says so on the loading page if the engine stops by itself.
-fn watch(app: tauri::AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(2));
-        let state = app.state::<Running>();
-        let mut running = state.0.lock().unwrap();
-        let Some(engine) = running.as_mut() else { return };
-        if engine.stopped() {
-            running.take();
-            drop(running);
-            if let Some(window) = app.get_webview_window("main") {
-                // The app's own pages are at tauri.localhost on Windows, and tauri://localhost elsewhere.
-                let home = if cfg!(windows) { "http://tauri.localhost/index.html" } else { "tauri://localhost/index.html" };
-                if let Ok(url) = Url::parse(home) {
-                    let _ = window.navigate(url);
-                }
+        // A moment for the loading page to be ready to say it.
+        Err(why) => {
+            std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(800));
-                say(&window, "Noctorium's engine stopped.");
-            }
-            return;
+                say(&window, &why);
+            });
         }
-    });
+    }
 }
 
 fn main() {
     let app = tauri::Builder::default()
-        .manage(Running(Mutex::new(None)))
         .setup(|app| {
             let handle = app.handle().clone();
             let icon_window = app.handle().clone();
@@ -155,7 +121,7 @@ fn main() {
                 )
                 // The page's title starts with "Mini · " while its mini player is on: the window goes small and on top.
                 .on_document_title_changed(|window, title| mini(&window, title.starts_with("Mini · ")))
-                // The engine's page and this app's own loading page stay in the window; every other page opens in the browser.
+                // Noctorium's page and this app's own loading page stay in the window; every other page opens in the browser.
                 .on_navigation(move |url| {
                     if url.scheme() == "noctorium-shell" {
                         if let Some(window) = icon_window.get_webview_window("main") {
@@ -183,20 +149,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Noctorium Tauri could not start");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
-            if let Some(engine) = app.state::<Running>().0.lock().unwrap().take() {
-                engine.stop(Duration::from_secs(5));
-            }
-        }
-    });
+    app.run(|_, _| {});
 }
 
 /// The loading page's "Try again".
 #[tauri::command]
 fn retry(app: tauri::AppHandle) {
-    if let Some(engine) = app.state::<Running>().0.lock().unwrap().take() {
-        engine.stop(Duration::from_secs(5));
-    }
     start(app);
 }

@@ -1,6 +1,6 @@
 name: CI
 
-# Tested and bundled on Windows, Linux and a Mac, with the engine from the latest Noctorium release inside, and the
+# Tested and bundled on Windows, Linux and a Mac -- a front-end, with no engine inside -- and the
 # bundles kept as artifacts to try.
 on:
   push:
@@ -38,8 +38,6 @@ jobs:
         run: |
           cargo clippy --all-targets -- -D warnings
           cargo test
-      - name: The engine, from the latest release
-        run: node scripts/fetch-engine.js
       - name: Bundle
         working-directory: src-tauri
         shell: bash
