@@ -1,5 +1,6 @@
 //! Noctorium Tauri: a front-end of Noctorium, opened from its Settings › Front end. It shows the player's page
 //! Noctorium serves on this computer (see engine.rs); Noctorium itself plays, and waits in the tray until this closes.
+//! Opened on its own, it is a remote control for another computer's Noctorium, from the address that one shows.
 //! Links out go to the browser.
 
 // No console window behind the app on Windows.
@@ -85,10 +86,21 @@ fn serde_json_string(text: &str) -> String {
     out
 }
 
-/// Shows Noctorium's page, or on the loading page why not.
+/// The other computer this window is the remote control of, as host:port: its page may stay in the window.
+static REMOTE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Shows Noctorium's page; opened on its own, asks for another computer's (see engine::remote); or says why not.
 fn start(app: tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else { return };
-    match engine::address(std::env::var("NOCTORIUM_ADDRESS").ok()) {
+    let given = std::env::var("NOCTORIUM_ADDRESS").ok().filter(|it| !it.trim().is_empty());
+    if given.is_none() {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(800));
+            let _ = window.eval("window.ask && window.ask()");
+        });
+        return;
+    }
+    match engine::address(given) {
         Ok(address) => {
             if let Ok(url) = Url::parse(&address) {
                 let _ = window.navigate(url);
@@ -129,7 +141,12 @@ fn main() {
                         }
                         return false;
                     }
-                    let ours = url.host_str() == Some("127.0.0.1") || matches!(url.scheme(), "tauri" | "about" | "data") || url.host_str() == Some("tauri.localhost");
+                    let remote = REMOTE.lock().unwrap().clone();
+                    let place = url.host_str().map(|host| format!("{host}:{}", url.port_or_known_default().unwrap_or(80)));
+                    let ours = url.host_str() == Some("127.0.0.1")
+                        || (remote.is_some() && place == remote && url.scheme() == "http")
+                        || matches!(url.scheme(), "tauri" | "about" | "data")
+                        || url.host_str() == Some("tauri.localhost");
                     if !ours && matches!(url.scheme(), "http" | "https") {
                         open_in_browser(url.as_str());
                     }
@@ -145,7 +162,7 @@ fn main() {
             start(handle);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![retry])
+        .invoke_handler(tauri::generate_handler![retry, connect])
         .build(tauri::generate_context!())
         .expect("Noctorium Tauri could not start");
 
@@ -156,4 +173,14 @@ fn main() {
 #[tauri::command]
 fn retry(app: tauri::AppHandle) {
     start(app);
+}
+
+/// The remote's entry screen: the address another computer's Noctorium shows, opened in this window.
+/// Async, so it runs off the main thread: navigating from there waits on the main thread itself.
+#[tauri::command]
+async fn connect(app: tauri::AppHandle, address: String) -> Result<(), String> {
+    let (url, place) = engine::remote(&address)?;
+    let window = app.get_webview_window("main").ok_or("The window is gone.")?;
+    *REMOTE.lock().unwrap() = Some(place);
+    window.navigate(url).map_err(|it| it.to_string())
 }

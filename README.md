@@ -8,6 +8,10 @@ A front-end of Noctorium: the whole player, every service and setting, in a Taur
 2. **This window shows that page.** Started any other way, it says to open it from Noctorium's Settings › Front end; an address that is not on this computer is refused.
 3. **Noctorium waits in the tray** while this is open, and its window comes back when this closes.
 
+## As a remote control
+
+Opened on its own, it asks for an address instead: the one another computer's Noctorium shows under **Settings › Control from a browser** (http, its LAN address and port, and its key). It then shows that computer's player, with its queue, themes and keyboard use, and drives it from here. Nothing plays on this computer. The address is remembered for next time.
+
 ## Running and building
 
 ```bash
