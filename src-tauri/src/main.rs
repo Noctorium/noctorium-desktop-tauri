@@ -123,6 +123,8 @@ fn main() {
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
                 .background_color(tauri::window::Color(0, 0, 0, 255))
+                // Dark, as Noctorium's own window is, whatever the system's theme.
+                .theme(Some(tauri::Theme::Dark))
                 // Tells the page it is in an app's window, so it offers the mini player; and gives it a way to change the
                 // window's icon, through an address on_navigation answers and never opens.
                 .initialization_script(
