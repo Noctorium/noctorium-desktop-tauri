@@ -1,6 +1,6 @@
 [package]
 name = "noctorium-tauri"
-version = "0.69.0"
+version = "0.70.0"
 edition = "2021"
 description = "A front-end of Noctorium: the whole player in a Tauri window, opened from Noctorium's Settings › Front end."
 license = "GPL-3.0-only"
