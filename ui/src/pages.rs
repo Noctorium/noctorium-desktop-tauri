@@ -8,6 +8,7 @@ use noctorium_client::parts::{Playlist, Track};
 use noctorium_client::track_json;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use wasm_bindgen::JsValue;
 
 const FILTERS: [(&str, &str); 5] =
     [("all", "All"), ("youtube_music", "YouTube Music"), ("soundcloud", "SoundCloud"), ("bandcamp", "Bandcamp"), ("spotify", "Spotify")];
@@ -725,14 +726,30 @@ fn lyrics(ctx: Ctx, track: &Track) -> AnyView {
                         let at = ctx.s(|s| s.position_ms());
                         starts.iter().rposition(|s| s.is_some_and(|s| s <= at)) == Some(i)
                     };
+                    let now = Memo::new(move |_| now());
+                    let node = NodeRef::<leptos::html::P>::new();
+                    // The lyrics follow the song, as the app's do: the line just lit comes to the middle.
+                    Effect::new(move |_| {
+                        if let (true, Some(node)) = (now.get(), node.get()) {
+                            scroll_to_middle(&node);
+                        }
+                    });
                     let text = line.text.clone();
-                    view! { <p class="lyric" class:now=now>{text}</p> }
+                    view! { <p class="lyric" class:now=now node_ref=node>{text}</p> }
                 })
                 .collect_view();
             view! { {lines}{source.attribution.map(|by| view! { <p class="subtle">{by}</p> })} }.into_any()
         }
         None if lyrics.loading || !ours => spinner(),
         None => message(lyrics.error.as_deref().unwrap_or("No lyrics for this song")),
+    }
+}
+
+/// `element.scrollIntoView({ block: "center", behavior: "smooth" })`, through js_sys: web-sys has no options for it here.
+fn scroll_to_middle(element: &JsValue) {
+    let options = js_sys::JSON::parse(r#"{"block":"center","behavior":"smooth"}"#).unwrap_or(JsValue::UNDEFINED);
+    if let Ok(scroll) = js_sys::Reflect::get(element, &"scrollIntoView".into()).map(js_sys::Function::from) {
+        let _ = scroll.call1(element, &options);
     }
 }
 
