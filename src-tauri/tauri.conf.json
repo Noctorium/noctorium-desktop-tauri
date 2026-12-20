@@ -4,9 +4,10 @@
   "version": "0.72.0",
   "identifier": "app.noctorium.tauri",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui/dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [],
     "security": {
       "csp": null

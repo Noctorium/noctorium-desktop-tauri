@@ -1,19 +1,34 @@
-//! Noctorium Tauri: a front-end of Noctorium, opened from its Settings › Front end. It shows the player's page
-//! Noctorium serves on this computer (see engine.rs); Noctorium itself plays, and waits in the tray until this closes.
-//! Opened on its own, it is a remote control: it asks for the address Noctorium's Control from a browser shows, on this computer.
-//! Links out go to the browser.
+//! Noctorium Tauri: a front-end of Noctorium, opened from its Settings › Front end.
+//!
+//! Its screens are written in Rust (Leptos, in `ui/`, compiled to WebAssembly) and drawn in Tauri's window; this side
+//! holds the connection to Noctorium's `/api/live` on this computer (noctorium-client), hands the screens every part
+//! as it comes (the `noctorium` event, and `hello` for what came before they listened), and sends their commands on.
+//! Noctorium itself plays. Opened on its own, it is a remote control: the screens ask for the address Noctorium's
+//! Control from a browser shows, on this computer. Links out go to the browser.
 
 // No console window behind the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
 
+use noctorium_client::{Client, News};
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
 use tauri::webview::NewWindowResponse;
-use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-/// Opens [url] in the system's browser.
+/// The connection and what Noctorium has said on it.
+#[derive(Default)]
+struct Link {
+    client: Mutex<Option<Client>>,
+    address: Mutex<Option<String>>,
+    parts: Mutex<HashMap<String, Value>>,
+    /// Why there is no connection: an address that was not Noctorium's.
+    problem: Mutex<Option<String>>,
+}
+
+/// Opens `url` in the system's browser.
 fn open_in_browser(url: &str) {
     let mut command = if cfg!(windows) {
         let mut c = std::process::Command::new("rundll32");
@@ -35,7 +50,7 @@ fn open_in_browser(url: &str) {
 static FULL_PLACE: Mutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)>> = Mutex::new(None);
 
 /// The mini player: small and above every window, or back to where and how big the window was.
-fn mini(window: &tauri::WebviewWindow, on: bool) {
+fn set_mini(window: &tauri::WebviewWindow, on: bool) {
     let mut full = FULL_PLACE.lock().unwrap();
     if on == full.is_some() {
         return;
@@ -45,7 +60,7 @@ fn mini(window: &tauri::WebviewWindow, on: bool) {
             *full = Some((at, size));
         }
         let _ = window.set_min_size(Some(tauri::LogicalSize::new(300.0, 150.0)));
-        let _ = window.set_size(tauri::LogicalSize::new(380.0, 190.0));
+        let _ = window.set_size(tauri::LogicalSize::new(420.0, 96.0));
         let _ = window.set_always_on_top(true);
     } else if let Some((at, size)) = full.take() {
         let _ = window.set_always_on_top(false);
@@ -63,61 +78,87 @@ fn set_icon(window: &tauri::WebviewWindow, style: &str) {
     }
 }
 
-/// The loading page's words, as a script for it.
-fn say(window: &tauri::WebviewWindow, problem: &str) {
-    let words = serde_json_string(problem);
-    let _ = window.eval(format!("window.problem && window.problem({words})"));
+/// Connects to Noctorium's page at `address` (already checked to be on this computer).
+fn connect_to(app: &AppHandle, address: String) {
+    let link = app.state::<Link>();
+    let teller = app.clone();
+    let client = Client::connect(&address, move |news| tell(&teller, news));
+    link.parts.lock().unwrap().clear();
+    *link.problem.lock().unwrap() = None;
+    *link.address.lock().unwrap() = Some(address);
+    *link.client.lock().unwrap() = Some(client);
 }
 
-/// A JavaScript string literal for [text]; no crate for one function.
-fn serde_json_string(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => {}
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// Shows Noctorium's page; opened on its own, asks for its address (see engine::remote); or says why not.
-fn start(app: tauri::AppHandle) {
-    let Some(window) = app.get_webview_window("main") else { return };
-    let given = std::env::var("NOCTORIUM_ADDRESS").ok().filter(|it| !it.trim().is_empty());
-    if given.is_none() {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(800));
-            let _ = window.eval("window.ask && window.ask()");
-        });
-        return;
-    }
-    match engine::address(given) {
-        Ok(address) => {
-            if let Ok(url) = Url::parse(&address) {
-                let _ = window.navigate(url);
+/// Passes what Noctorium said on to the screens, keeping each part for `hello`.
+fn tell(app: &AppHandle, news: News) {
+    let link = app.state::<Link>();
+    let message = match news {
+        News::Part(name, data) => {
+            if name == "settings" {
+                if let Some(window) = app.get_webview_window("main") {
+                    set_icon(&window, data["appIconStyle"].as_str().unwrap_or_default());
+                }
             }
+            link.parts.lock().unwrap().insert(name.clone(), data.clone());
+            json!({ "kind": "part", "name": name, "data": data })
         }
-        // A moment for the loading page to be ready to say it.
-        Err(why) => {
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(800));
-                say(&window, &why);
-            });
+        News::Notice(text, bad) => json!({ "kind": "notice", "text": text, "tone": if bad { "bad" } else { "info" } }),
+        News::Open(url) => {
+            if url.starts_with("http://") || url.starts_with("https://") {
+                open_in_browser(&url);
+            }
+            return;
         }
+        News::Copy(text) => json!({ "kind": "copy", "text": text }),
+        News::Lost => {
+            link.parts.lock().unwrap().clear();
+            json!({ "kind": "lost" })
+        }
+    };
+    let _ = app.emit("noctorium", message.to_string());
+}
+
+/// Everything so far, for screens that have just started listening: the address, the parts, and whether there is
+/// no Noctorium yet (`asking`: opened on its own) or a wrong one (`problem`).
+#[tauri::command]
+fn hello(link: tauri::State<'_, Link>) -> String {
+    let address = link.address.lock().unwrap().clone();
+    let problem = link.problem.lock().unwrap().clone();
+    let asking = address.is_none() && problem.is_none();
+    json!({ "address": address, "problem": problem, "asking": asking, "parts": *link.parts.lock().unwrap() }).to_string()
+}
+
+/// One of WIRE.md's commands, as JSON with its `type`.
+#[tauri::command]
+fn send(link: tauri::State<'_, Link>, command: String) -> Result<(), String> {
+    let command: Value = serde_json::from_str(&command).map_err(|e| e.to_string())?;
+    match link.client.lock().unwrap().as_ref() {
+        Some(client) => {
+            client.command(command);
+            Ok(())
+        }
+        None => Err("Not connected to Noctorium.".into()),
     }
+}
+
+/// The remote's entry screen: the address Noctorium shows under Control from a browser.
+#[tauri::command]
+fn connect(app: AppHandle, address: String) -> Result<(), String> {
+    let url = engine::remote(&address)?;
+    connect_to(&app, url.to_string());
+    Ok(())
+}
+
+/// The mini player on or off.
+#[tauri::command]
+fn mini(window: tauri::WebviewWindow, on: bool) {
+    set_mini(&window, on);
 }
 
 fn main() {
     let app = tauri::Builder::default()
+        .manage(Link::default())
         .setup(|app| {
-            let handle = app.handle().clone();
-            let icon_window = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Noctorium")
                 .inner_size(1280.0, 820.0)
@@ -125,25 +166,9 @@ fn main() {
                 .background_color(tauri::window::Color(0, 0, 0, 255))
                 // Dark, as Noctorium's own window is, whatever the system's theme.
                 .theme(Some(tauri::Theme::Dark))
-                // Tells the page it is in an app's window, so it offers the mini player; and gives it a way to change the
-                // window's icon, through an address on_navigation answers and never opens.
-                .initialization_script(
-                    "window.__noctoriumShell = true; window.noctoriumShell = { setIcon: (style) => { location.href = 'noctorium-shell://icon/' + encodeURIComponent(style); } };",
-                )
-                // The page's title starts with "Mini · " while its mini player is on: the window goes small and on top.
-                .on_document_title_changed(|window, title| mini(&window, title.starts_with("Mini · ")))
-                // Noctorium's page and this app's own loading page stay in the window; every other page opens in the browser.
-                .on_navigation(move |url| {
-                    if url.scheme() == "noctorium-shell" {
-                        if let Some(window) = icon_window.get_webview_window("main") {
-                            set_icon(&window, url.path().trim_start_matches('/'));
-                        }
-                        return false;
-                    }
-                    let ours = url.host_str() == Some("127.0.0.1")
-                        || (url.scheme() == "http" && url.host_str() == Some("localhost"))
-                        || matches!(url.scheme(), "tauri" | "about" | "data")
-                        || url.host_str() == Some("tauri.localhost");
+                // The screens stay in the window; any other page opens in the browser.
+                .on_navigation(|url| {
+                    let ours = matches!(url.scheme(), "tauri" | "about" | "data") || url.host_str() == Some("tauri.localhost");
                     if !ours && matches!(url.scheme(), "http" | "https") {
                         open_in_browser(url.as_str());
                     }
@@ -156,27 +181,18 @@ fn main() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
-            start(handle);
+            match std::env::var("NOCTORIUM_ADDRESS").ok().filter(|it| !it.trim().is_empty()) {
+                None => {}
+                Some(given) => match engine::address(Some(given)) {
+                    Ok(address) => connect_to(app.handle(), address),
+                    Err(why) => *app.state::<Link>().problem.lock().unwrap() = Some(why),
+                },
+            }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![retry, connect])
+        .invoke_handler(tauri::generate_handler![hello, send, connect, mini])
         .build(tauri::generate_context!())
         .expect("Noctorium Tauri could not start");
 
     app.run(|_, _| {});
-}
-
-/// The loading page's "Try again".
-#[tauri::command]
-fn retry(app: tauri::AppHandle) {
-    start(app);
-}
-
-/// The remote's entry screen: the address Noctorium shows under Control from a browser, opened in this window.
-/// Async, so it runs off the main thread: navigating from there waits on the main thread itself.
-#[tauri::command]
-async fn connect(app: tauri::AppHandle, address: String) -> Result<(), String> {
-    let url = engine::remote(&address)?;
-    let window = app.get_webview_window("main").ok_or("The window is gone.")?;
-    window.navigate(url).map_err(|it| it.to_string())
 }
